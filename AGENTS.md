@@ -90,8 +90,10 @@ tray     ── 系统托盘(自重启触发 / WOL / Claude 预设应用)
 
 - **模型 CRUD**:`mutate_appconfig` 全量替换模型世界(DELETE+INSERT,id churn 可接受),
   validate 失败 raise `ConfigValidationFailed`(→422,不落脏数据)。
-  PUT 的 restart 提示按**热字段口径**:模型当前 ROUTING 且变更非「仅热字段」才返回
-  `hint: "restart_model"`(前端弹「保存并重启」);热字段 = 计费(请求时读快照)/
+  PUT 的 restart 提示按**热字段口径**:模型处于活跃态(ROUTING 或启动进行中)且变更非
+  「仅热字段」才返回 `hint: "restart_model"`(前端弹「保存并重启」)——启动中同样要
+  提示,因流水线已在起点快照旧配置,进行中的启动不会消费本次变更;STOPPED/FAILED
+  无进程,下次启动直接消费新配置,免提示。热字段 = 计费(请求时读快照)/
   模式(下次启动生效)/自启动(下次启动生效),仅改这些直接保存免重启;
   端口/别名(含非首位)/启动方案一律视为需重启(保守口径:非热即重启)。
 - **`required_devices ⊄ memory_mb`** 合法、不告警:缺条目的设备按 0 需求调度(该设备

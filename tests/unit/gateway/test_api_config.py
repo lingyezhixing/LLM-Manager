@@ -3,6 +3,7 @@ import tomllib
 import types
 from pathlib import Path
 
+import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
@@ -663,6 +664,60 @@ def test_put_model_def_routing_returns_hint(tmp_path):
     j = r.json()
     assert j["affected_routing"] == ["m-served"]  # served name(aliases[0])
     assert j["hint"] == "restart_model"
+    state._reset()
+
+
+@pytest.mark.parametrize("st", ["starting", "init_script", "health_check"])
+def test_put_model_def_in_progress_returns_hint(tmp_path, st):
+    """进行中态(未 ROUTING)改非热字段 → 与 ROUTING 同提示重启:
+    流水线已在起点快照旧配置,进行中的启动不会消费本次变更,启动完成后
+    运行实例仍是旧配置,须重启生效;前端仅凭 hint 弹框,不能漏提示。"""
+    from llm_manager import state
+    from llm_manager.state import ModelStatus
+
+    state._reset()
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/config/models", json=_def_body("M", 8000, aliases=["m-served"]))
+        state.set_status("M", ModelStatus(st), force=True)
+        r = c.put("/api/config/models/M", json=_def_body("M", 9000, aliases=["m-served"]))
+    assert r.status_code == 200
+    j = r.json()
+    assert j["affected_routing"] == ["m-served"]
+    assert j["hint"] == "restart_model"
+    state._reset()
+
+
+def test_put_model_def_in_progress_hot_only_no_hint(tmp_path):
+    """进行中态仅改热字段 → 无重启提示(计费请求时读快照;mode/auto_start
+    下次启动生效——进行中的启动已消费旧值,新值同样下次启动生效,免重启)。"""
+    from llm_manager import state
+    from llm_manager.state import ModelStatus
+
+    state._reset()
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/config/models", json=_def_body("M", 8000, aliases=["m-served"]))
+        state.set_status("M", ModelStatus.STARTING, force=True)
+        body = _def_body("M", 8000, aliases=["m-served"])
+        body["pricing"] = {"pricing_type": "hourly", "hourly_price": 2.5, "tiers": []}
+        r = c.put("/api/config/models/M", json=body)
+        assert r.status_code == 200
+        assert r.json()["affected_routing"] == []
+        assert r.json()["hint"] is None
+    state._reset()
+
+
+def test_put_model_def_stopped_cold_change_no_hint(tmp_path):
+    """STOPPED 改非热字段 → 无提示:无进程在跑,下次启动直接消费新配置。"""
+    from llm_manager import state
+
+    state._reset()
+    with TestClient(_app(tmp_path)) as c:
+        c.post("/api/config/models", json=_def_body("M", 8000, aliases=["m-served"]))
+        assert state.get_status("M").value == "stopped"  # 默认态,显式锁定前提
+        r = c.put("/api/config/models/M", json=_def_body("M", 9000, aliases=["m-served"]))
+    assert r.status_code == 200
+    assert r.json()["affected_routing"] == []
+    assert r.json()["hint"] is None
     state._reset()
 
 

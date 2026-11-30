@@ -81,7 +81,7 @@ export function ModelDefForm({ model, onSaved, onDirtyChange, onDelete }: ModelD
       const served = preview.affected_routing[0];
       const ok = await confirm({
         title: `保存后将重启模型 ${served}`,
-        description: `模型「${served}」正在运行,配置变更重启该模型后生效。`,
+        description: `模型「${served}」正在运行(或启动中),配置变更重启该模型后生效。`,
         confirmText: "保存并重启",
         cancelText: "取消(不保存)",
       });

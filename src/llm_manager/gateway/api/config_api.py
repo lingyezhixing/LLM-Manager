@@ -2,8 +2,9 @@
 
 校验层 = Pydantic 请求模型(FastAPI 自动 422)。写经 set_settings(多键原子)→ store.reload()。
 restart 检测:对比 snapshot.program 的 host/port/claude_settings_path/log_level 与 app.state.boot_program(启动期捕获)。
-模型 PUT 的 restart 提示:仅当模型 ROUTING 且变更非「仅热字段」(计费/模式/自启动)时返回
-hint=restart_model——热字段按请求读快照或下次启动生效,免重启。
+模型 PUT 的 restart 提示:仅当模型处于活跃态(ROUTING 或启动进行中)且变更非
+「仅热字段」(计费/模式/自启动)时返回 hint=restart_model——热字段按请求读快照
+或下次启动生效,免重启;STOPPED/FAILED 无进程,下次启动消费新配置,免提示。
 读穿仅 system_settings 影响的消费方(idle 循环/tray/logging)——lifecycle/models 随模型 CRUD。
 """
 
@@ -138,13 +139,17 @@ def _hot_only_change(old: ModelConfig, new: ModelConfig) -> bool:
 
 
 def _routing_served(primary: str, old: ModelConfig, new: ModelConfig) -> list[str]:
-    """操作触及的模型若当前 ROUTING 且变更非「仅热字段」,返回其 served name(aliases[0]);
-    用于 PUT 的 restart 提示(仅热字段变更 → 直接保存,不提示重启)。
-    DELETE 的 ROUTING 拦截在端点处(404/409 之前)。"""
+    """操作触及的模型若处于活跃态(ROUTING 或启动进行中)且变更非「仅热字段」,
+    返回其 served name(aliases[0]);用于 PUT 的 restart 提示(仅热字段变更 →
+    直接保存,不提示重启)。启动中同样必须提示:流水线已在起点快照旧配置,
+    进行中的启动不会消费本次变更,不提示则保存后运行实例与库不一致。
+    STOPPED/FAILED 无进程,下次启动直接消费新配置 → 免提示。
+    DELETE 的活跃态拦截在端点处(404/409 之前)。"""
     from llm_manager import state
     from llm_manager.state import ModelStatus
 
-    if state.get_status(primary) == ModelStatus.ROUTING and not _hot_only_change(old, new):
+    active = state.get_status(primary) not in (ModelStatus.STOPPED, ModelStatus.FAILED)
+    if active and not _hot_only_change(old, new):
         return [new.aliases[0]]
     return []
 
@@ -395,10 +400,12 @@ def register_config_routes(api: APIRouter) -> None:
             raise HTTPException(422, detail=e.errors)
         except ValueError as e:
             raise HTTPException(422, detail=str(e))
-        # restart 提示:模型当前 ROUTING 且变更触及非热字段(端口/别名/启动方案)→
-        # 返回 served name,前端弹「保存并重启」。仅热字段(计费/模式/自启动)变更
-        # 不影响运行中进程(计费按请求读快照,mode/auto_start 下次启动生效)→ 直接保存。
-        # 改名已被运行中拦截(409)→ 不可能 ROUTING,affected 必为空。
+        # restart 提示:模型活跃(ROUTING/启动中)且变更触及非热字段(端口/别名/启动方案)→
+        # 返回 served name,前端弹「保存并重启」。启动中也要提示:进行中的启动已用
+        # 起点快照的旧配置,不会消费本次变更,不提示则保存后运行实例与库不一致。
+        # 仅热字段(计费/模式/自启动)变更不影响运行中进程(计费按请求读快照,
+        # mode/auto_start 下次启动生效)→ 直接保存。STOPPED/FAILED 无进程 → 免提示。
+        # 改名已被活跃态拦截(409)→ affected 必为空。
         if is_rename:
             affected: list[str] = []
         else:
