@@ -183,6 +183,32 @@ def test_worker_command_contains_executable_and_flag():
     assert _WORKER_FLAG in cmd
 
 
+def test_worker_server_config_bounds_graceful_shutdown():
+    """worker 的 uvicorn Config 必须有有限的优雅关闭预算:uvicorn 默认 None =
+    无限期等待在途请求/长连接(WebUI SSE 页签、在途生成流)→ 优雅关闭永不完成,
+    重启/自更新/托盘退出全部卡死。预算须有限且落在前端 60s 重连超时预算内。"""
+    from helpers import cfg as build_cfg
+
+    from llm_manager.runner import _server_config_kwargs
+
+    cfg = build_cfg()
+    kw = _server_config_kwargs(cfg)
+    assert kw["host"] == cfg.program.host
+    assert kw["port"] == cfg.program.port
+    assert kw["lifespan"] == "on"
+    t = kw["timeout_graceful_shutdown"]
+    assert isinstance(t, (int, float)) and 0 < t <= 60
+
+
+def test_shutdown_grace_watchdog_covers_drain_budget():
+    """parent 强杀 watchdog 须大于 drain 预算:否则 Ctrl-C 撞上在途长连接时,
+    watchdog 会在 drain 完成前强杀 worker → lifespan 不执行 → unload_all 不跑
+    → 模型子进程(独立进程组)被孤儿化。"""
+    from llm_manager.runner import _SHUTDOWN_GRACE, GRACEFUL_SHUTDOWN_TIMEOUT
+
+    assert _SHUTDOWN_GRACE > GRACEFUL_SHUTDOWN_TIMEOUT
+
+
 def test_spawn_kwargs_windows_uses_process_group(monkeypatch):
     import subprocess
 

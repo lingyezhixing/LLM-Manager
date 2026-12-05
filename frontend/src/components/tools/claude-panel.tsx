@@ -230,7 +230,8 @@ export function ClaudePanel() {
           description:
             `以下变更生效需重启:${preview.restart_fields.join("、")}` +
             (preview.serving.length > 0
-              ? `。当前正在服务的模型(${preview.serving.join("、")})会被重启中断。`
+              ? // 「15 秒」对应 runner.GRACEFUL_SHUTDOWN_TIMEOUT(在途请求 drain 预算),改动需同步
+                `。当前正在服务的模型(${preview.serving.join("、")})会随重启中断(在途请求最多再等待 15 秒收口)。`
               : "。"),
           confirmText: "保存并重启",
           cancelText: "取消(不保存)",

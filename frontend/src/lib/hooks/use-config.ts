@@ -100,7 +100,7 @@ function useReconnectReload<T>(action: (arg: T) => Promise<unknown>) {
         await awaitReconnect(60_000);
         window.location.reload();   // 整页 reload 自然带回新配置/新代码,无需先 invalidate
       } catch {
-        setError("重启超时,请手动检查后刷新页面。");
+        setError("重启超时:请刷新页面查看状态;若仍无响应,请检查后端日志。");
         setRestarting(false);
       }
     },

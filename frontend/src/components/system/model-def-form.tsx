@@ -121,14 +121,17 @@ export function ModelDefForm({ model, onSaved, onDirtyChange, onDelete }: ModelD
         return;
       }
       // 编辑态改名(精确比较,与后端 body.name != name 一致——单边 trim 会造成前后端判定不一致):
-      // 询问是否迁移历史数据(二元;false=不迁移但仍保存)
+      // 两个按钮都是「数据选择」(迁移/不迁移,都会保存改名);dismiss(Esc/遮罩)= 中止整个保存。
       if (form.name !== model!.name) {
         const migrate = await confirm({
           title: "改名:是否迁移历史数据?",
-          description: "两种都会保存改名。迁移 → 用量/成本/日志归到新名,统计连续;不迁移 → 旧名变孤立模型、新名从零。",
+          description:
+            "两个按钮都会保存改名。迁移 → 用量/成本/日志归到新名,统计连续;不迁移 → 旧名变孤立模型、旧日志删除、新名从零。按 Esc 或点空白处取消改名。",
           confirmText: "迁移",
           cancelText: "不迁移(保留旧名)",
         });
+        // dismiss ≠ 选择:Esc/点遮罩中止保存(不改名、不删旧日志),只有显式点「不迁移」才走删除分支。
+        if (migrate === null) return;
         await doUpdate(migrate);
       } else {
         await doUpdate(false);

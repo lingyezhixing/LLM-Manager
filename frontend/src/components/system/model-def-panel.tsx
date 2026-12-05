@@ -25,16 +25,17 @@ export function ModelDefPanel() {
   const detail = useModelDef(effSelected);
   const del = useDeleteModelDef();
 
-  // 切换前 dirty 守卫:dirty 则确认。
+  // 切换前 dirty 守卫:dirty 则确认。(dismiss=null 与取消=false 同为 falsy → 中止切换;
+  // 显式 === true 保证返回类型仍是 Promise<boolean>,调用点 `if (!(await guard()))` 不变。)
   const guard = async (): Promise<boolean> =>
     !dirtyRef.current
-    || await confirm({
+    || (await confirm({
       title: "放弃未保存的修改?",
       description: "当前模型有未保存修改,切换将丢弃。",
       confirmText: "放弃",
       cancelText: "继续编辑",
       danger: true,
-    });
+    })) === true;
 
   const selectModel = async (name: string) => {
     if (name === effSelected) return;

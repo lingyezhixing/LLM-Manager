@@ -22,12 +22,21 @@ import sys
 import threading
 
 from llm_manager import RESTART_EXIT_CODE
+from llm_manager.config import AppConfig
 from llm_manager.supervisor import process_group_kwargs
 
 logger = logging.getLogger(__name__)
 
 _WORKER_FLAG = "--worker"
-_SHUTDOWN_GRACE = 10.0  # worker 优雅关闭超时(秒);超时强杀,防卡死拽死 parent
+# 优雅关闭 drain 预算(秒):uvicorn 默认 None = 无限期等待在途请求/长连接
+# (WebUI SSE 页签、在途生成流)→ 重启/自更新/托盘退出全部卡死。有界预算保证
+# drain 后 lifespan 正常收口(杀模型/关日志),且总耗时落在前端 60s 重连预算内。
+GRACEFUL_SHUTDOWN_TIMEOUT = 15.0
+# worker 优雅关闭超时(秒);超时强杀,防卡死拽死 parent。
+# 必须大于 GRACEFUL_SHUTDOWN_TIMEOUT:Ctrl-C 撞在途长连接时,watchdog 不得在
+# drain 完成前强杀 —— 否则 lifespan 不执行 → unload_all 不跑 → 模型子进程
+# (独立进程组)被孤儿化。
+_SHUTDOWN_GRACE = 25.0
 
 
 def exit_code_for(restart_requested: bool) -> int:
@@ -88,6 +97,17 @@ def main() -> None:
         _run_parent()
 
 
+def _server_config_kwargs(cfg: AppConfig) -> dict:
+    """纯函数:worker 的 uvicorn.Config kwargs(可单测接缝)。
+    timeout_graceful_shutdown 必须为有限值(见 GRACEFUL_SHUTDOWN_TIMEOUT 注释)。"""
+    return {
+        "host": cfg.program.host,
+        "port": cfg.program.port,
+        "lifespan": "on",
+        "timeout_graceful_shutdown": GRACEFUL_SHUTDOWN_TIMEOUT,
+    }
+
+
 def _run_worker() -> None:
     """worker:实际应用(create_app + server.run)。退出码 81=请求重启,0=正常;
     parent 监督器在其退出码上决定拉新 / 退出。"""
@@ -97,9 +117,7 @@ def _run_worker() -> None:
 
     app = create_app()
     cfg = app.state.config_store.snapshot()
-    server = uvicorn.Server(
-        uvicorn.Config(app, host=cfg.program.host, port=cfg.program.port, lifespan="on")
-    )
+    server = uvicorn.Server(uvicorn.Config(app, **_server_config_kwargs(cfg)))
     app.state.uvicorn_server = server
     server.run()
     sys.exit(exit_code_for(getattr(app.state, "restart_requested", False)))
