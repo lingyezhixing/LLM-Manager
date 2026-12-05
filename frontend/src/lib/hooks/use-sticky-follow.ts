@@ -54,6 +54,21 @@ export function useStickyFollow({
     if (el) el.scrollTop = el.scrollHeight;
   }, [contentVersion, following, autoFollow, scroller]);
 
+  // 几何 settle 补贴底:块虚拟化下上面的贴底落在「占位估算高度」上,IntersectionObserver
+  // 挂载可视块后真实(更高)行高替换占位 → scrollHeight 增长;contentVersion 未变跟进
+  // effect 不再触发 → 视口停在假底部(空闲会话没有新行再贴,长期停「中间」,atBottom 陈旧
+  // 值还会藏起跳底药丸)。ResizeObserver 盯滚动内容子元素:任何盒子变化时若仍在跟随态则
+  // 补贴底;contentVersion 变化时重装以捕获新增块。用户上滚释放跟随后 effect 清理,不拽人。
+  useEffect(() => {
+    if (!autoFollow || !following) return;
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => { el.scrollTop = el.scrollHeight; });
+    const kids = el.children;
+    for (let i = 0; i < kids.length; i++) ro.observe(kids[i]);
+    return () => ro.disconnect();
+  }, [autoFollow, following, scroller, contentVersion]);
+
   // 内容变化/元素挂载后复测 atBottom:防「初始 atBottom=true」在溢出挂载时失准
   // (如请求输入区展开即超长)。定义在跟进 effect 之后 → 同一 flush 内先贴底后测量。
   useEffect(() => {
