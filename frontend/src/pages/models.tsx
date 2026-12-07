@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ExternalLink } from "lucide-react";
 import { Empty, Skeleton } from "@/components/ui/card";
 import { buttonClasses } from "@/components/ui/button-variants";
 import { NavTabRow, NavTabUnderline } from "@/components/ui/nav-tabs";
@@ -9,6 +10,7 @@ import { ModelCard } from "@/components/model-card";
 import { ModelLogPanel } from "@/components/model-log-panel";
 import { RequestsPanel } from "@/components/requests/requests-panel";
 import { byPort, streamErrorText } from "@/lib/format";
+import { webuiUrl } from "@/lib/webui";
 import type { ModelsResponse } from "@/lib/api";
 
 type Zone = "logs" | "requests";
@@ -19,6 +21,7 @@ type Zone = "logs" | "requests";
  * - 进程日志:选中模型的日志面板(持久会话 API + SSE 实时尾);
  * - 请求:内存请求簿记(列表 + 实时详情 + 单条取消)。
  * 选中态由本页持有,两个 zone 共用;zone 默认 logs(保持原有行为)。
+ * tab 行右端另有引擎自带 WebUI 入口(ml-auto,作用于选中模型,新标签打开)。
  */
 export default function ModelsPage() {
   const { data, error } = useEventStream<ModelsResponse>("/api/models/stream");
@@ -63,6 +66,19 @@ export default function ModelsPage() {
             <NavTabUnderline active={zone === "requests"} onClick={() => setZone("requests")}>
               请求管理
             </NavTabUnderline>
+            {/* 引擎自带 WebUI 入口:作用于选中模型,新标签打开模型端口根路径。
+                常亮不做状态门控(引擎无 WebUI 时浏览器显示无法访问,无损失) */}
+            {selected && (
+              <button
+                type="button"
+                title={`打开引擎 WebUI(${webuiUrl(selected.port)})`}
+                onClick={() => window.open(webuiUrl(selected.port), "_blank", "noopener,noreferrer")}
+                className="ml-auto mr-1 flex items-center gap-1.5 rounded-md border border-border-subtle px-2.5 py-1 text-dense text-muted-foreground transition-colors duration-(--motion-base) hover:bg-card-hover hover:text-foreground"
+              >
+                <ExternalLink className="size-3.5 shrink-0" />
+                打开 WebUI
+              </button>
+            )}
           </NavTabRow>
           <div className="min-h-0 flex-1">
             <div key={zone} className="animate-swap-in h-full">
