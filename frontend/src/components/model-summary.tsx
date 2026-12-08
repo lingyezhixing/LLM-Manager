@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
-import { Activity } from "lucide-react";
+import { Activity, ExternalLink } from "lucide-react";
 import { Card, Loading } from "@/components/ui/card";
 import { InfoTile } from "@/components/ui/info-tile";
 import { byPort, idleText, pendingLabel, streamErrorText } from "@/lib/format";
+import { webuiUrl } from "@/lib/webui";
 import { useEventStream } from "@/lib/hooks/use-event-stream";
 import { useNowTick } from "@/lib/hooks/use-now-tick";
 import type { ModelInfo, ModelsResponse } from "@/lib/api";
@@ -15,7 +16,8 @@ function activityText(m: ModelInfo, nowMs: number): string {
 
 /**
  * 模型状态摘要(概览)。订阅 /api/models/stream(事件驱动推送),
- * idle 本地 tick——无轮询。
+ * idle 本地 tick——无轮询。运行中模型行名称右侧带「打开 WebUI」入口
+ * (与模型管理页 tab 行同款控件,新标签开模型端口)。
  */
 export function ModelSummary() {
   const { data, error } = useEventStream<ModelsResponse>("/api/models/stream");
@@ -57,6 +59,16 @@ export function ModelSummary() {
                 <span className="flex items-center gap-2 truncate">
                   <span className="size-1.5 shrink-0 animate-dot-pulse rounded-full bg-success" />
                   <span className="truncate">{m.alias}</span>
+                  {/* 引擎自带 WebUI 入口:与模型管理页 tab 行同款控件;行只列运行中模型,跳转恒通 */}
+                  <button
+                    type="button"
+                    title={`打开引擎 WebUI(${webuiUrl(m.port)})`}
+                    onClick={() => window.open(webuiUrl(m.port), "_blank", "noopener,noreferrer")}
+                    className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-border-subtle px-2.5 py-1 text-dense text-muted-foreground transition-colors duration-(--motion-base) hover:bg-card-hover hover:text-foreground"
+                  >
+                    <ExternalLink className="size-3.5 shrink-0" />
+                    打开 WebUI
+                  </button>
                 </span>
                 <span className="font-mono text-xs text-muted-foreground">
                   端口 {m.port}{extra ? ` · ${extra}` : ""}
